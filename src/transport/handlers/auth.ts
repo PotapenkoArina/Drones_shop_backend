@@ -42,8 +42,6 @@ export function createAuthHandlers(service: AuthService): AuthHandlers {
 		},
 
 		async refresh(req, res) {
-			// Змінено отримання refresh-токена:
-			// замість прямого звернення до req.cookies використовується функція readRefreshToken().
 			const token = readRefreshToken(req);
 
 			if (typeof token !== "string") {
@@ -62,15 +60,10 @@ export function createAuthHandlers(service: AuthService): AuthHandlers {
 		},
 		
 		async logout(req, res) {
-			// Змінено отримання refresh-токена:
-			// замість прямого звернення до req.cookies використовується функція readRefreshToken().
 			const token = readRefreshToken(req);
 
 			await service.logout(typeof token === "string" ? token : undefined);
 
-			// Змінено видалення cookies:
-			// замість окремого видалення access- і refresh-токенів
-			// використовується функція clearAuthCookies().
 			clearAuthCookies(res);
 
 			res.status(200).json({ message: "Logout successfully" });
