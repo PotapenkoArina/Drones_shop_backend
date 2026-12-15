@@ -1,72 +1,57 @@
-import { read } from "node:fs";
 import type { Request, Response } from "express";
-import type {
-	AuthService,
-	AuthTokens,
-} from "../../services/auth/auth.types.js";
+import type { AuthService } from "../../services/auth/auth.types.js";
+import { UnauthorizedError } from "../../shared/errors.js";
 import {
-	clearAuthCookies,
-	readRefreshToken,
-	setAuthCookies,
+  clearAuthCookies,
+  readRefreshToken,
+  setAuthCookies,
 } from "../cookies/auth-cookies.js";
-import type { AuthCredentialRequest } from "../dto/auth/requests.js";
+import { authCredentialSchema } from "../dto/auth/requests.js";
+
+type Handler = (req: Request, res: Response) => Promise<void>;
 
 export interface AuthHandlers {
-	register(
-		req: Request<{}, {}, AuthCredentialRequest>,
-		res: Response,
-	): Promise<void>;
-	login(
-		req: Request<{}, {}, AuthCredentialRequest>,
-		res: Response,
-	): Promise<void>;
-	refresh(req: Request, res: Response): Promise<void>;
-	me(req: Request, res: Response): Promise<void>;
-	logout(req: Request, res: Response): Promise<void>;
+  register: Handler;
+  login: Handler;
+  refresh: Handler;
+  me: Handler;
+  logout: Handler;
 }
 
 export function createAuthHandlers(service: AuthService): AuthHandlers {
-	return {
-		
-		async register(req, res) {
-			const { email, password } = req.body;
-			const user = await service.register({ email, password });
-			res.status(201).json(user);
-		},
+  return {
+    async register(req, res) {
+      const input = authCredentialSchema.parse(req.body);
+      const result = await service.register(input);
+      setAuthCookies(res, result);
+      res.status(201).json({ user: result.user });
+    },
 
-		async login(req, res) {
-			const { email, password } = req.body;
-			const result = await service.login({ email, password });
-			setAuthCookies(res, result);
-			res.status(200).json({ user: result.user });
-		},
+    async login(req, res) {
+      const input = authCredentialSchema.parse(req.body);
+      const result = await service.login(input);
+      setAuthCookies(res, result);
+      res.status(200).json({ user: result.user });
+    },
 
-		async refresh(req, res) {
-			const token = readRefreshToken(req);
+    async refresh(req, res) {
+      const token = readRefreshToken(req);
+      if (!token) throw new UnauthorizedError("Refresh token missing");
+      const tokens = await service.refresh(token);
+      setAuthCookies(res, tokens);
+      res.status(200).json({ message: "Tokens updated" });
+    },
 
-			if (typeof token !== "string") {
-				res.status(401).json({ message: "Unauthorized" });
-				return;
-			}
-			const tokens = await service.refresh(token);
-			setAuthCookies(res, tokens);
-			res.status(200).json({ message: "Tokens updated" });
-		},
+    async me(_req, res) {
+      const userId: number = res.locals.userId;
+      const user = await service.me(userId);
+      res.status(200).json(user);
+    },
 
-		async me(req, res) {
-			const userId: number = res.locals.userId;
-			const user = await service.me(userId);
-			res.status(200).json(user);
-		},
-		
-		async logout(req, res) {
-			const token = readRefreshToken(req);
-
-			await service.logout(typeof token === "string" ? token : undefined);
-
-			clearAuthCookies(res);
-
-			res.status(200).json({ message: "Logout successfully" });
-		}
-	}
+    async logout(req, res) {
+      await service.logout(readRefreshToken(req));
+      clearAuthCookies(res);
+      res.status(200).json({ message: "Logout successfully" });
+    },
+  };
 }

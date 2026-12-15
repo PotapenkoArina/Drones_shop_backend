@@ -2,14 +2,14 @@
 name: prisma-composer-core-concepts
 metadata:
   library: "@prisma/composer"
-  library_version: "0.42.0"
+  library_version: "0.43.0"
   version: 2026.9.1
 description: >-
   Use when deploying or managing an app that uses Prisma Composer
   (`@prisma/composer`): wiring its services and Modules, running it locally,
   testing composed services, or standing up / tearing down an environment.
   Triggers on "prisma composer", "@prisma/composer", "prisma app",
-  `prisma deploy`, `prisma dev`, `compute()`, `appRoot()`, `module()`, `contract()`,
+  `prisma deploy`, `prisma dev`, `compute()`, `appRoot()`, `config()`, `module()`, `contract()`,
   `service.load()`, `mockService`, `bootstrapService`.
 ---
 
@@ -28,15 +28,49 @@ stable conceptual core and find current, fuller documentation at
 <https://www.prisma.io/docs>. For working code, read `examples/` in the
 prisma/composer repo.
 
-Two principles govern everything and are binding
+Two principles govern code written with Composer's model and are binding
 (`docs/design/01-principles/`):
 
 1. **Your code never reads environment variables.** Dependencies, configuration,
    credentials, and the port all arrive through the service node, typed.
-   `process.env` is never the answer.
+   `process.env` is never the answer. The one exception is a template Service
+   (next section), which has no service node.
 2. **Composer never bundles or transforms your code.** You build with your own
    bundler; the framework assembles the built output by deterministic steps
-   and hands it to the configured deploy target.
+   and hands it to the configured deploy target. For a template Service the
+   deploy runs the build command you wrote, as written.
+
+## Template Services: an app of plain Services
+
+An app whose Services are ordinary programs, reading `process.env`, can deploy without a root module or a build step of its own: the whole `deploy` section is `config()`, and the deploy builds each Service. Each one is a template Service. Install `@prisma/composer` and `@prisma/composer-prisma-cloud`, and `prisma` as a dev dependency, at the root.
+
+```ts
+// prisma.config.ts
+import { config, service } from '@prisma/composer-prisma-cloud/control';
+import { definePrismaConfig } from 'prisma/config';
+
+export default definePrismaConfig({
+  deploy: config('shop', {
+    api: service({ dir: './api', install: 'npm ci', build: 'npm run build', start: 'node dist/server.js' }),
+    web: service({ dir: './web', install: 'npm ci', build: 'npm run build', start: 'node dist/server.js' }),
+  }),
+});
+```
+
+- **Which `service()`.** This `service()` comes from `@prisma/composer-prisma-cloud/control` and declares a template Service entry. The `service()` that `@prisma/composer` exports declares a Service node and is for extension authors.
+- **Commands.** `prisma deploy` runs `install`, then `build`, on your machine in the Service folder (`dir`, relative to `prisma.config.ts`), and Compute runs `start`. `install`, `build` and `start` are required and run as written; Composer never picks a package manager. A Service with nothing to install still writes a command, such as `bun install`. The build writes `.prisma/` in each Service folder: add it to `.gitignore`. The `destroy` operation from `@prisma/composer/control` builds too, so the app must build for it to remove an environment.
+- **Port and shell.** `start` runs in a shell, so `$PORT` expands. The Service listens on `process.env.PORT` on `0.0.0.0`; `service({ port })` sets the port (default 3000). On Compute the shell is Bun's, and `node` runs Bun.
+- **Other Services' URLs.** Every Service reads every Service's URL from `process.env.<KEY>_URL`, the `config()` key in upper case: `api` gives `API_URL`, `adminApi` gives `ADMINAPI_URL`. Keys are letters and digits, starting with a letter. A key is also the Service's provision id (its address, App and URL) unless the entry sets `service({ id })`; with `id` set, renaming the key changes only the variable. Under `prisma dev` the URLs are `http://localhost:<port>`. Reading `process.env` here is the exception to the first principle (ADR-0069), and it ends when you move to code.
+- **Databases and buckets.** `prismaPostgres()` and `bucket()` entries sit beside the Services (`database: prismaPostgres(), uploads: bucket()`); import both from `@prisma/composer-prisma-cloud/control`. The `bucket()` that `@prisma/composer-prisma-cloud` exports is the code node, and `config()` refuses it. Every Service reads a database's `<KEY>_URL` and `<KEY>_URL_POOLED` (so `database` gives `DATABASE_URL`) and a bucket's `<KEY>_ENDPOINT`, `<KEY>_BUCKET`, `<KEY>_ACCESS_KEY_ID` and `<KEY>_SECRET_ACCESS_KEY`. Each environment gets its own; `prisma dev` uses the local emulators. Both take `id`, as `service()` does: the key names the variables, `id` the resource.
+- **Migrations.** `prismaPostgres({ migrate, dir })` runs `migrate` on your machine in `dir` (relative to `prisma.config.ts`) after the database exists and before the new version of any Service that reads it (every template Service does), on every deploy and every `prisma dev` converge. It sees the database as `DATABASE_URL` and `DATABASE_URL_POOLED` whatever the entry's key (under `prisma dev` the emulator has no pooler, so both are the direct string, as is `<KEY>_URL_POOLED`) (an entry keyed `orders` gives Services `ORDERS_URL`, but its migration `DATABASE_URL`). It must be safe to repeat and work with the version still serving; a failure stops the deploy, its output with the connection strings and passwords hidden. With Prisma ORM 8: `prisma db migrate --to <ref> --db "$DATABASE_URL"`. `rawPostgres({ name, migrate, dir, module: import.meta.url })` in code takes the same option, `dir` relative to `module`; only Services that depend on that database wait for it.
+- **Per-environment values.** `prismaPostgres({ migrate: ({ environment }) => resolve([environment.name], ...) })` computes the command per environment, for example `migrate` to `@contract` when `name === 'dev'`. The set of entries cannot depend on the environment.
+- **Declared variables.** `stripe: variable.secret({ name: 'STRIPE_KEY' })` or `variable({ name })`, imported from `@prisma/composer-prisma-cloud/control`, declares a variable whose value you set on the platform (`prisma project env add`). Every template Service reads every declared variable: the deploy stops while one has no value, `prisma dev` gives it from the shell or the `config`/`secrets` adapters, and a changed value redeploys the Services.
+- **A project with a default database** (created in the Console or the Management API) is fine: the deploy leaves that database alone, and a `prismaPostgres()` entry creates a new one. A config cannot point at the existing database yet. An older project created through the Management API can hold a `DATABASE_URL` that Prisma Cloud manages; there, an entry keyed `database` stops the deploy before any change, so use another key, such as `db`.
+- **A variable you set yourself.** If the project already has an `API_URL` that Composer did not write, the deploy stops before changing anything and prints the command that deletes it, such as `prisma project env delete API_URL --project <id> --role production` (`--role preview` and `--branch <environment>` for a preview environment). Delete it and deploy again, or rename the entry's key and set `id` to the old key, so only the variable's name changes and the Service, database or bucket stays.
+- **A failed build** stops `prisma deploy` or `prisma dev`, naming the Service, with the command's exit code and output. It ran on your machine, so run the command in the Service folder to reproduce it.
+- **Under `prisma dev`**, `build` runs when the session starts, then `start` is the dev server. `install` does not run: install first. Nothing watches the Service folders; restart `prisma dev` to pick up an edit.
+- **Front ends.** `build` runs with your shell's environment and does not see `API_URL`; browser code that needs another Service's URL must get it from its own server at run time. Not supported yet: serving a static folder such as Vite's `dist/` with no server, and a development command other than `start`, such as `vite` for hot reload.
+- **Moving to code.** Write the root with `appRoot()` and provision each Service with `compute()` and a `node()` build under its key (`provision(api, { id: 'api' })`); its address (`shop.api`) and App stay. You then build before each deploy yourself (Builds are yours). `config()` and `appRoot()` do not mix, so move every Service in one change. The next deploy deletes the template variables, so first switch your code to typed connections (Contracts and RPC). The deploy stops if code reads one through `variable({ name: 'API_URL' })`, but it cannot see a `process.env.API_URL` read, which breaks at run time once the variable is gone. A browser bundle cannot hold a typed client: its server calls the other Service.
 
 ## Declarations are data
 
@@ -241,7 +275,7 @@ its `prisma.build` hostname today.
 
 ## Builds are yours
 
-You build, the framework assembles. For a plain server process, `entry`
+You build, the framework assembles (template Services aside). For a plain server process, `entry`
 points at the ESM file your build produced. By default
 (`dependencies: 'bundled'`) deploy copies exactly that and never ships
 `node_modules`, so everything except runtime built-ins (`bun`, `bun:*`,
@@ -274,6 +308,7 @@ bite:
    'server.ts'] })` gives a node service a dev server: `prisma dev` runs that
    command (in the authoring module's directory, nothing appended; it must
    listen on `PORT`) instead of the built `entry`.
+6. **A template Service is built by the deploy** from the commands written in `prisma.config.ts`; see Template Services.
 
 Deploy configuration is the `deploy` section of `prisma.config.ts`, and
 nothing else. It names the entry module, the file whose default export is the
