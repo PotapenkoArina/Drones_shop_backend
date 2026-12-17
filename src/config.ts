@@ -32,6 +32,15 @@ export const config = {
     refreshSecret: required("JWT_REFRESH_SECRET"),
     accessTtlMs: positiveInt("TOKEN_ACCESS_TIME", 15 * 60 * 1000),
     refreshTtlMs: positiveInt("TOKEN_REFRESH_TIME", 7 * 24 * 60 * 60 * 1000),
+    // термін дії коду підтвердження email (30 хвилин)
+    verifyTtlMs: positiveInt("TOKEN_VERIFY_TIME", 30 * 60 * 1000),
+  },
+  mail: {
+    host: required("MAIL_HOST"),
+    port: positiveInt("MAIL_PORT", 587),
+    user: required("MAIL_USER"),
+    pass: required("MAIL_PASS"),
+    from: required("MAIL_FROM"),
   },
 } as const;
 

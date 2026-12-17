@@ -7,15 +7,15 @@ import { ROUTES } from "./shared/constants/routes.js";
 import { errorHandler } from "./transport/middlewares/error-handler.js";
 
 export function createApp(config: Config) {
-  const { routers } = createContainer(config);
-  const app = express();
+	const { routers } = createContainer(config);
+	const app = express();
 
-  app.use(cors({ origin: config.crossOrigin, credentials: true }));
-  app.use(express.json());
-  app.use(cookieParser());
+	app.use(cors({ origin: config.crossOrigin, credentials: true }));
+	app.use(express.json());
+	app.use(cookieParser());
 
-  app.use(ROUTES.AUTH, routers.auth);
+	app.use(ROUTES.AUTH, routers.auth);
 
-  app.use(errorHandler);
-  return app;
+	app.use(errorHandler);
+	return app;
 }

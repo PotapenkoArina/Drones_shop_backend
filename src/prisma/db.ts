@@ -6,7 +6,10 @@ import contractJson from "./contract.json" with { type: "json" };
 export type Database = PostgresClient<Contract>;
 
 export function createDb(url: string): Database {
-	return postgres<Contract>({ contract: contractJson as unknown as Contract, url });
+	return postgres<Contract>({
+		contract: contractJson as unknown as Contract,
+		url,
+	});
 }
 
 Object.defineProperty(globalThis, "Temporal", {
