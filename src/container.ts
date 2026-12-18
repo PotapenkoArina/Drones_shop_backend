@@ -11,7 +11,6 @@ import { createAuthHandlers } from "./transport/handlers/auth.js";
 import { createRequireAuth } from "./transport/middlewares/require-auth.js";
 import { createAuthRouter } from "./transport/routes/auth.js";
 
-// Збирає залежності: db -> repository -> service -> handlers -> routers
 export function createContainer(config: Config) {
 	const db = createDb(config.databaseUrl);
 	const users = createUserRepository(db);
@@ -32,7 +31,6 @@ export function createContainer(config: Config) {
 	});
 	const requireAuth = createRequireAuth(tokens);
 
-	// Якщо у вас у container.ts є частина для product, залиште її як є
 	const authRouter = createAuthRouter(createAuthHandlers(auth), requireAuth);
 
 	return {

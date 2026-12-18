@@ -9,6 +9,7 @@ export interface AuthInput {
   password: string;
 }
 
+//
 export interface VerifyEmailInput {
   email: string;
   code: string;
@@ -32,6 +33,7 @@ export interface AuthTokens {
   refreshToken: string;
 }
 
+//
 export interface AuthServiceDeps {
   users: UserRepository;
   sessions: RefreshSessionRepository;
